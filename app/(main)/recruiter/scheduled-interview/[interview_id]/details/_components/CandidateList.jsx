@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import moment from "moment";
 import CandidateListFeedbackDialog from "./CandidateFeedbackDialog";
 import exportToCSV from "@/lib/exportToCSV"; // Ensure this path is correct
+import { getAverageRatingLabel, parseFeedback } from "@/lib/parseFeedback";
 import { supabase } from "@/services/supabaseClient";
 import Image from "next/image";
 
@@ -10,14 +11,8 @@ function CandidateList({ candidateList }) {
 
   // Function to calculate average rating (e.g., 6/10)
   const calculateRating = (candidate) => {
-    const rating = candidate?.conversation_transcript?.feedback?.rating;
-    if (!rating) return "N/A";
-
-    const values = Object.values(rating).filter(val => typeof val === "number");
-    if (!values.length) return "N/A";
-
-    const average = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
-    return `${average}/10`;
+    const feedback = parseFeedback(candidate?.conversation_transcript);
+    return getAverageRatingLabel(feedback);
   };
 
   // Fetch candidate pictures

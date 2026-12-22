@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { supabase } from '@/services/supabaseClient';
+import { parseFeedback } from '@/lib/parseFeedback';
 import {
   Card,
   CardContent,
@@ -143,17 +144,10 @@ export default function InterviewDetailPage() {
         ) : (
           <div className="grid gap-6">
             {results.map((result) => {
-              let feedback = null;
-              try {
-                feedback = result.conversation_transcript?.feedback
-                  ? result.conversation_transcript.feedback
-                  : JSON.parse(result.conversation_transcript)?.feedback;
-              } catch {
-                feedback = null;
-              }
+              const feedback = parseFeedback(result.conversation_transcript);
 
               const ratings = feedback?.rating || {};
-              const summary = feedback?.summary || '';
+              const summary = feedback?.summary || feedback?.summery || '';
               const recommendation = feedback?.Recommendation || '';
               const recommendationMsg = feedback?.RecommendationMessage || '';
 
@@ -179,7 +173,10 @@ export default function InterviewDetailPage() {
                       </div>
                       <div className="flex flex-col items-center md:items-end">
                         <span className="text-[64px] font-bold tracking-tighter leading-none text-[#0071E3]">
-                          {avgScore}<span className="text-2xl text-[#86868B] tracking-normal">%</span>
+                          {avgScore}
+                          {avgScore !== 'N/A' && (
+                            <span className="text-2xl text-[#86868B] tracking-normal">/10</span>
+                          )}
                         </span>
                         <span className="text-[12px] font-bold text-[#86868B] uppercase tracking-wider mt-1">Match Score</span>
                       </div>

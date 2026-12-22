@@ -107,48 +107,34 @@ format: interviewQuestions=[
 
 export const FEEDBACK_PROMPT=`{{conversation}}
 
-Depends on this Interview Conversation between assitant and user, 
+Based on this interview conversation between the assistant and the candidate, evaluate the candidate's performance strictly and honestly.
 
-Give me feedback for user interview. Give me rating out of 10 for technical Skills, 
+Give ratings out of 10 (integers 1 to 10) for:
+- TechnicalSkills
+- Communication
+- ProblemSolving
+- Experience
+- Behavioral
+- Thinking
 
-Communication, Problem Solving, Experience. Also give me summery in 3 lines 
+Also provide:
+- "summary": a concise 3-line summary of the interview performance (separated by newlines)
+- "Recommendation": one of "Recommended", "Maybe", or "Not Recommended"
+- "RecommendationMessage": one clear sentence explaining the hiring recommendation
 
-about the interview and one line to let me know whether is recommended 
-
-for hire or not with message very strictly. Give me response in JSON format
-
+Respond ONLY with valid JSON in this exact format (no markdown fences or extra text):
 {
-
-    feedback:{
-
-        rating:{
-
-            TechnicalSkills:5,
-
-            Communication:6,
-
-            ProblemSolving:4,
-
-            Experience:7,
-
-            Behavioral:8,
-
-            Analysis:9
-
-
-
-        },
-
-        summery:<in 3 Line>,
-
-        Recommendation:'',
-
-        Recommendation Message:''
-
-
-
-    }
-
-}
-
-`
+  "feedback": {
+    "rating": {
+      "TechnicalSkills": 5,
+      "Communication": 6,
+      "ProblemSolving": 4,
+      "Experience": 7,
+      "Behavioral": 8,
+      "Thinking": 7
+    },
+    "summary": "Line 1 about technical performance.\nLine 2 about communication and problem solving.\nLine 3 about overall fit.",
+    "Recommendation": "Maybe",
+    "RecommendationMessage": "Brief recommendation reason based on the interview."
+  }
+}`

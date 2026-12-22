@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useUser } from '@/app/provider';
 import { supabase } from '@/services/supabaseClient';
+import { getAverageRatingLabel, parseFeedback } from '@/lib/parseFeedback';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -118,19 +119,7 @@ export default function CandidateInterviews() {
     }
   };
 
-  const calculateOverallScore = (feedback) => {
-    if (!feedback?.rating) return 'N/A';
-
-    const ratings = Object.values(feedback.rating).filter(
-      (val) => typeof val === 'number'
-    );
-    if (ratings.length === 0) return 'N/A';
-
-    const average = Math.round(
-      ratings.reduce((a, b) => a + b, 0) / ratings.length
-    );
-    return `${average}/10`;
-  };
+  const calculateOverallScore = (feedback) => getAverageRatingLabel(feedback);
 
   const getScoreColor = (score) => {
     if (score === 'N/A') return 'bg-gray-100 text-gray-600';
@@ -182,7 +171,7 @@ export default function CandidateInterviews() {
         <div className="grid gap-6">
           {interviews.map((result) => {
             const interview = result.interviews;
-            const feedback = result.conversation_transcript?.feedback;
+            const feedback = parseFeedback(result.conversation_transcript);
             const overallScore = calculateOverallScore(feedback);
             const isCompleted = Boolean(result.completed_at);
 

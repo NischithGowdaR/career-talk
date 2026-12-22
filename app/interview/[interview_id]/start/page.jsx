@@ -8,6 +8,7 @@ import AlertConfirmation from "./_components/AlertConfirmation";
 import axios from "axios";
 import TimmerComponent from "./_components/TimmerComponent";
 import { getVapiClient } from "@/lib/vapiconfig";
+import { generateFallbackFeedback, parseFeedback } from "@/lib/parseFeedback";
 import { supabase } from "@/services/supabaseClient";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -44,7 +45,15 @@ export default function StartInterview() {
   const conversation = useRef(null);
   const transcriptBuffer = useRef([]); // 🔥 FIX: always collect transcript
   const hasStartedRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
+  const interviewInfoRef = useRef(null);
   const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (interviewInfo) {
+      interviewInfoRef.current = interviewInfo;
+    }
+  }, [interviewInfo]);
 
   const userProfile = {
     name: interviewInfo?.candidate_name || "Candidate",
@@ -239,68 +248,152 @@ export default function StartInterview() {
     if (!vapi) return;
 
     const onMessage = (msg) => {
-      if (msg?.role === "assistant" || msg?.role === "user") {
+      // Vapi transcript events carry text on `msg.transcript`
+      if (msg?.type === "transcript" && msg?.transcript) {
+        if (msg?.role === "assistant") {
+          setSubtitles(msg.transcript);
+        }
+        if (
+          (msg?.role === "assistant" || msg?.role === "user") &&
+          msg?.transcriptType === "final"
+        ) {
+          transcriptBuffer.current.push({
+            role: msg.role,
+            content: msg.transcript,
+          });
+        }
+      } else if (
+        (msg?.role === "assistant" || msg?.role === "user") &&
+        msg?.content
+      ) {
         transcriptBuffer.current.push({
           role: msg.role,
           content: msg.content,
         });
+        if (msg?.role === "assistant") setSubtitles(msg.content);
       }
 
-      if (msg?.role === "assistant") setSubtitles(msg.content);
-
-      if (msg?.conversation) {
-        conversation.current = JSON.stringify(
-          msg.conversation.filter((m) => m.role !== "system"),
-          null,
-          2
-        );
+      if (Array.isArray(msg?.conversation) && msg.conversation.length > 0) {
+        const filtered = msg.conversation.filter((m) => m.role !== "system");
+        if (filtered.length > 0) {
+          conversation.current = JSON.stringify(filtered, null, 2);
+        }
       }
     };
 
-    vapi.on("message", onMessage);
-    vapi.on("speech-start", () => {
+    const onSpeechStart = () => {
       setIsSpeaking(true);
       setActiveUser(false);
-    });
-    vapi.on("speech-end", () => {
+    };
+
+    const onSpeechEnd = () => {
       setIsSpeaking(false);
       setActiveUser(true);
-    });
-    vapi.on("call-start", () => {
+    };
+
+    const onCallStart = () => {
       toast.success("Interview started");
       setStart(true);
-    });
-    vapi.on("call-end", () => {
+    };
+
+    const onCallEnd = () => {
+      if (hasSubmittedRef.current) return;
       toast("Interview ended. Generating feedback...");
       setIsGeneratingFeedback(true);
       GenerateFeedback();
-    });
+    };
 
-    return () => vapi.removeAllListeners();
+    vapi.on("message", onMessage);
+    vapi.on("speech-start", onSpeechStart);
+    vapi.on("speech-end", onSpeechEnd);
+    vapi.on("call-start", onCallStart);
+    vapi.on("call-end", onCallEnd);
+
+    return () => {
+      vapi.off?.("message", onMessage);
+      vapi.off?.("speech-start", onSpeechStart);
+      vapi.off?.("speech-end", onSpeechEnd);
+      vapi.off?.("call-start", onCallStart);
+      vapi.off?.("call-end", onCallEnd);
+    };
   }, [vapi]);
 
   /* -------------------------------------------------------------------------- */
-  /* Feedback (FIXED)                                                           */
+  /* Feedback (FIXED: avoids stale closure, parses JSON, guarantees save)       */
   /* -------------------------------------------------------------------------- */
   const GenerateFeedback = async () => {
+    if (hasSubmittedRef.current) return;
+    hasSubmittedRef.current = true;
+
     try {
+      // Read latest interviewInfo from ref or localStorage (prevents stale null closure)
+      let info = interviewInfoRef.current;
+      if (!info && typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem("interviewInfo");
+          if (stored) info = JSON.parse(stored);
+        } catch {
+          info = null;
+        }
+      }
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      const candidateName =
+        info?.candidate_name ||
+        session?.user?.user_metadata?.full_name ||
+        session?.user?.user_metadata?.name ||
+        "Candidate";
+      const candidateEmail =
+        session?.user?.email || info?.userEmail || "candidate@example.com";
+
       const payloadConversation =
         conversation.current ||
         JSON.stringify(transcriptBuffer.current, null, 2);
 
-      const result = await axios.post("/api/ai-feedback", {
-        conversation: payloadConversation,
-      });
+      let feedbackPayload = null;
 
-      await supabase.from("interview_results").insert([
-        {
-          fullname: interviewInfo.candidate_name,
-          email: interviewInfo.userEmail || "candidate@example.com",
-          interview_id,
-          conversation_transcript: result.data,
-          completed_at: new Date().toISOString(),
-        },
-      ]);
+      try {
+        const result = await axios.post("/api/ai-feedback", {
+          conversation: payloadConversation,
+        });
+        const parsed = parseFeedback(result?.data);
+        if (parsed) {
+          feedbackPayload = {
+            feedback: parsed,
+            ...(result?.data?.content ? { content: result.data.content } : {}),
+            source: result?.data?.source || parsed?.source || "ai",
+          };
+        }
+      } catch (apiError) {
+        console.error("Feedback API error:", apiError);
+      }
+
+      // Fallback if API request failed or returned unparseable content
+      if (!feedbackPayload) {
+        feedbackPayload = generateFallbackFeedback();
+      }
+
+      const { error: insertError } = await supabase
+        .from("interview_results")
+        .insert([
+          {
+            fullname: candidateName,
+            email: candidateEmail,
+            interview_id,
+            conversation_transcript: feedbackPayload,
+            completed_at: new Date().toISOString(),
+          },
+        ]);
+
+      if (insertError) {
+        console.error("Supabase insert error (interview_results):", insertError);
+        toast.error("Interview saved locally, but failed to sync feedback.");
+      } else {
+        toast.success("Interview feedback submitted!");
+      }
     } catch (e) {
       console.error("Feedback error:", e);
     } finally {

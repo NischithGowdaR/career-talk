@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/services/supabaseClient";
+import { parseFeedback } from "@/lib/parseFeedback";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
 import Image from "next/image";
@@ -20,8 +21,7 @@ function CandidateFeedbackDialog({ candidate }) {
   const [cvFilePath, setCvFilePath] = useState(null);
   const [candidatePicture, setCandidatePicture] = useState(null);
 
-  const feedback = candidate?.conversation_transcript?.feedback || {};
-  const conversation_transcript = feedback?.conversation_transcript || {};
+  const feedback = parseFeedback(candidate?.conversation_transcript) || {};
 
   const rating = feedback?.rating || {
     TechnicalSkills: 0,
@@ -38,7 +38,7 @@ function CandidateFeedbackDialog({ candidate }) {
     feedback?.["Recommendation Message"] ||
     "No recommendation message provided";
 
-  const summaryText = feedback?.summery || feedback?.summary || "";
+  const summaryText = feedback?.summary || feedback?.summery || "";
   const summaryArray = Array.isArray(summaryText)
     ? summaryText
     : typeof summaryText === "string"
@@ -251,6 +251,11 @@ ${candidate?.email || "No Email"}`,
                   <h2 className="text-primary text-2xl font-bold">
                     {overallScore}/10
                   </h2>
+                  {feedback?.source === "fallback" && (
+                    <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-medium">
+                      Estimated
+                    </span>
+                  )}
                   {cvAvailable && (
                     <Button
                       onClick={downloadCV}
